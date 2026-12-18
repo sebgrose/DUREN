@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DUREN</title>
+<style>
+  :root { --accent:#f2c14e; --danger:#e2574c; --ink:#f4f1e8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink);
+         background:radial-gradient(circle at 50% 30%,#2a7a52,#123a27); min-height:100vh; }
+  .wrap { max-width:980px; margin:0 auto; padding:16px; }
+  h1 { font-family:Georgia,serif; letter-spacing:.06em; margin:.2em 0; }
+  .panel { background:rgba(0,0,0,.25); border-radius:14px; padding:18px; margin:12px 0; }
+  input,select,button { font:inherit; padding:10px 14px; border-radius:10px; border:none; }
+  input,select { background:#fff; color:#222; }
+  button { background:var(--accent); color:#2b2100; font-weight:600; cursor:pointer; }
+  button.secondary { background:rgba(255,255,255,.15); color:var(--ink); }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .muted { opacity:.75; font-size:14px; }
+  .code { font-family:ui-monospace,monospace; font-size:28px; letter-spacing:.2em; color:var(--accent); }
+  ul.plist { list-style:none; padding:0; margin:8px 0; }
+  ul.plist li { padding:6px 0; }
+
+  .card { width:62px; height:90px; border-radius:8px; background:#fff; color:#111; flex:none;
+          display:inline-flex; flex-direction:column; justify-content:space-between; padding:5px 6px;
+          box-shadow:0 2px 5px rgba(0,0,0,.35); font-weight:700; user-select:none; position:relative; }
+  .card .corner { font-size:15px; line-height:1; }
+  .card .corner.br { transform:rotate(180deg); align-self:flex-end; }
+  .card .big { font-size:28px; text-align:center; line-height:1; }
+  .card.red { color:#c8102e; }
+  .card.trumpsuit { background:#fff8e1; }
+  .card.back { background:repeating-linear-gradient(45deg,#8b1e2d 0 6px,#a8283a 6px 12px); border:3px solid #fff; }
+  .card.small { width:30px; height:44px; padding:0; border-width:2px; }
+
+  .opponents { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  .opp { background:rgba(0,0,0,.25); border-radius:12px; padding:8px 12px; min-width:120px; text-align:center; }
+  .opp.def { box-shadow:0 0 0 2px var(--danger); }
+  .opp.att { box-shadow:0 0 0 2px var(--accent); }
+  .opp.wait .name::after { content:" …"; }
+  .opp .backs { display:flex; justify-content:center; margin:6px 0 2px; }
+  .opp .backs .card { margin-left:-18px; }
+  .opp .backs .card:first-child { margin-left:0; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:99px; background:rgba(255,255,255,.15); display:inline-block; }
+  .badge.def { background:var(--danger); color:#fff; }
+  .badge.att { background:var(--accent); color:#2b2100; }
+  .offline { opacity:.5; }
+
+  .mid { display:flex; gap:24px; align-items:center; justify-content:center; margin:18px 0; min-height:160px; }
+  .deck { position:relative; width:150px; height:130px; flex:none; text-align:center; }
+  .deck .trump { position:absolute; left:58px; top:10px; transform:rotate(90deg); }
+  .deck .tlabel { position:absolute; left:0; bottom:-4px; width:100%; font-size:13px; }
+  .deck .stack { position:absolute; left:0; top:10px; }
+  .deck .count { position:absolute; left:0; top:-6px; font-size:13px; }
+  .deck .suitbig { font-size:46px; line-height:110px; }
+  .table { display:flex; gap:12px; flex-wrap:wrap; flex:1; justify-content:center; }
+  .pair { position:relative; width:84px; height:116px; }
+  .pair .card.d { position:absolute; left:20px; top:24px; }
+  .pair .card.target { cursor:pointer; box-shadow:0 0 0 3px var(--accent),0 2px 6px rgba(0,0,0,.4); }
+  .empty-table { opacity:.6; font-style:italic; }
+
+  .status { text-align:center; font-size:18px; min-height:1.5em; margin:6px 0; }
+  .actions { display:flex; gap:10px; justify-content:center; min-height:44px; }
+  .hand { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; padding:20px 0 8px; }
+  .hand .card { cursor:pointer; transition:transform .12s; }
+  .hand .card.playable:hover { transform:translateY(-8px); }
+  .hand .card.dim { opacity:.5; cursor:default; }
+  .hand .card.selected { transform:translateY(-14px); box-shadow:0 0 0 3px var(--accent),0 6px 12px rgba(0,0,0,.4); }
+  .log { font-size:13px; opacity:.8; max-height:130px; overflow:auto; }
+  .log div { padding:1px 0; }
+  .banner { text-align:center; font-size:26px; font-family:Georgia,serif; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#222; color:#fff;
+           padding:10px 16px; border-radius:10px; display:none; z-index:10; }
+  .rules summary { cursor:pointer; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const SYM = { S:'♠', H:'♥', D:'♦', C:'♣' };
+const RN = { 11:'J', 12:'Q', 13:'K', 14:'A' };
+const app = document.getElementById('app');
+const socket = io();
+let state = null;
+let selected = null;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const saved = () => { try { return JSON.parse(localStorage.getItem('duren') || 'null'); } catch { return null; } };
+const save = v => { try { v ? localStorage.setItem('duren', JSON.stringify(v)) : localStorage.removeItem('duren'); } catch {} };
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 2500);
+}
+
+function cardHTML(c, cls = '', attrs = '') {
+  const red = c.suit === 'H' || c.suit === 'D';
+  const trump = state && state.game && c.suit === state.game.trump;
+  const r = RN[c.rank] || c.rank;
+  return `<div class="card ${red ? 'red' : ''} ${trump ? 'trumpsuit' : ''} ${cls}" ${attrs}>
+    <span class="corner">${r}${SYM[c.suit]}</span><span class="big">${SYM[c.suit]}</span>
+    <span class="corner br">${r}${SYM[c.suit]}</span></div>`;
+}
+
+function join(code, name, token) {
+  socket.emit('join', { code, name, token }, res => {
+    if (!res.ok) { toast(res.error); if (token) { save(null); state = null; render(); } return; }
+    save({ code: res.code, token: res.token, name: res.name });
+    history.replaceState(null, '', '/?room=' + res.code);
+  });
+}
+
+function act(type, card, target) {
+  socket.emit('action', { type, card, target }, res => { if (!res.ok) toast(res.error); });
+  selected = null;
+}
+
+socket.on('connect', () => {
+  const s = saved();
+  const urlRoom = new URLSearchParams(location.search).get('room');
+  if (s && s.token && (!urlRoom || urlRoom.toUpperCase() === s.code)) join(s.code, s.name, s.token);
+});
+socket.on('disconnect', () => toast('Connection lost — reconnecting…'));
+socket.on('state', s => { state = s; render(); });
+
+function render() {
+  if (!state) return renderLobby();
+  if (!state.game) return renderWaiting();
+  renderGame();
+}
+
+function renderLobby() {
+  const s = saved();
+  const urlRoom = new URLSearchParams(location.search).get('room') || '';
+  app.innerHTML = `
+    <h1>DUREN</h1>
+    <div class="panel">
+      <p><input id="name" placeholder="Your name" maxlength="20" value="${esc((s && s.name) || '')}"></p>
+      <div class="row">
+        <input id="code" placeholder="Room code" maxlength="4" style="width:140px;text-transform:uppercase" value="${esc(urlRoom)}">
+        <button id="joinBtn">Join room</button>
+        <span class="muted">or</span>
+        <button class="secondary" id="createBtn">Create a new room</button>
+      </div>
+    </div>
+    ${rulesHTML()}`;
+  const name = () => document.getElementById('name').value.trim();
+  document.getElementById('createBtn').onclick = () => { if (!name()) return toast('Enter your name'); join('', name()); };
+  document.getElementById('joinBtn').onclick = () => {
+    const code = document.getElementById('code').value.trim();
+    if (!name()) return toast('Enter your name');
+    if (!code) return toast('Enter a room code');
+    join(code, name());
+  };
+}
+
+function renderWaiting() {
+  const isHost = state.hostId === state.you;
+  const link = location.origin + '/?room=' + state.code;
+  app.innerHTML = `
+    <h1>DUREN</h1>
+    <div class="panel">
+      <div class="muted">Room code</div>
+      <div class="code">${state.code}</div>
+      <div class="row" style="margin-top:8px">
+        <button class="secondary" id="copy">Copy invite link</button>
+        <span class="muted">${esc(link)}</span>
+      </div>
+      <h3>Players (${state.players.length}/6)</h3>
+      <ul class="plist">${state.players.map(p => `<li class="${p.connected ? '' : 'offline'}">
+        ${esc(p.name)}${p.id === state.hostId ? ' <span class="badge">host</span>' : ''}${p.id === state.you ? ' <span class="muted">(you)</span>' : ''}</li>`).join('')}</ul>
+      ${isHost ? `<div class="row">
+          <button id="start" ${state.players.length < 2 ? 'disabled' : ''}>Start game</button>
+        </div>` : `<p class="muted">Waiting for the host to start…</p>`}
+      <p><button class="secondary" id="leave">Leave room</button></p>
+    </div>
+    ${rulesHTML()}`;
+  document.getElementById('copy').onclick = () => navigator.clipboard.writeText(link).then(() => toast('Link copied'));
+  document.getElementById('leave').onclick = leave;
+  if (isHost) document.getElementById('start').onclick = () =>
+    socket.emit('start', {}, res => { if (!res.ok) toast(res.error); });
+}
+
+function leave() {
+  socket.emit('leave'); save(null); state = null; history.replaceState(null, '', '/'); render();
+}
+
+function renderGame() {
+  const g = state.game;
+  const conn = Object.fromEntries(state.players.map(p => [p.id, p.connected]));
+  const nameOf = id => { const p = g.players.find(x => x.id === id); return p ? p.name : '?'; };
+  const meIdx = g.players.findIndex(p => p.id === state.you);
+  const amDefender = g.defender === state.you;
+  const L = g.legal || { attack: [], defend: {}, pivot: [] };
+  if (selected && !g.hand.some(c => c.id === selected)) selected = null;
+
+  // Opponents in seat order starting after you.
+  const others = [];
+  for (let k = 1; k < g.players.length; k++) others.push(g.players[(meIdx + k) % g.players.length]);
+
+  const uncovered = g.table.map((s, i) => s.defense ? -1 : i).filter(i => i >= 0);
+  const targets = amDefender && selected && L.defend[selected] ? L.defend[selected] : [];
+
+  // Status line
+  let status;
+  if (g.finished) status = '';
+  else if (amDefender) status = g.taking ? "You're eating — attackers can still throw in"
+                                         : (g.table.length ? "You're defending: beat each card, pivot, or eat" : 'Get ready to defend…');
+  else if (g.table.length === 0 && g.attacker === state.you) status = 'Your attack — play any card';
+  else if (g.thrower === state.you) status = L.attack.length ? 'Your turn to attack: add a card of a rank on the table, or say Pobato' : 'Nothing to add yet — wait, or say Pobato';
+  else status = 'Waiting for ' + g.waitingOn.map(nameOf).map(esc).join(', ');
+
+  const me = g.players[meIdx];
+  const loserName = g.loser ? nameOf(g.loser) : null;
+  const isHost = state.hostId === state.you;
+
+  app.innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <h1 style="font-size:24px">DUREN <span class="muted" style="font-size:14px">room ${state.code}</span></h1>
+      <button class="secondary" id="leave">Leave</button>
+    </div>
+    <div class="opponents">${others.map(p => {
+      const role = p.id === g.defender ? 'def' : (p.id === g.attacker || p.id === g.second) ? 'att' : '';
+      const done = (p.id === g.attacker && g.firstDone) || (p.id === g.second && g.secondDone);
+      const waiting = g.waitingOn.includes(p.id);
+      return `<div class="opp ${role} ${waiting ? 'wait' : ''} ${conn[p.id] ? '' : 'offline'}">
+        <div class="name">${esc(p.name)}</div>
+        <div class="backs">${p.out ? '<span class="badge">safe ✓</span>' :
+          Array.from({ length: Math.min(p.count, 8) }, () => '<div class="card back small"></div>').join('')}</div>
+        <div class="muted">${p.out ? '' : p.count + ' card' + (p.count === 1 ? '' : 's')}
+          ${role === 'def' ? '<span class="badge def">defending</span>' : role === 'att' ? `<span class="badge att">${p.id === g.attacker ? '1st' : '2nd'} attacker</span>` : ''}
+          ${done ? '<span class="badge">pobato</span>' : ''}${conn[p.id] ? '' : ' <span class="badge">offline</span>'}</div>
+      </div>`; }).join('')}</div>
+
+    <div class="mid">
+      <div class="deck">
+        ${g.deckCount > 0
+          ? `<span class="count">${g.deckCount} left</span>${cardHTML(g.trumpCard, 'trump')}<div class="card back stack"></div>`
+          : `<div class="suitbig" title="Trump suit">${SYM[g.trump]}</div>`}
+        <span class="tlabel">Trump ${SYM[g.trump]}</span>
+      </div>
+      <div class="table">${g.table.length ? g.table.map((s, i) => `<div class="pair">
+          ${cardHTML(s.attack, targets.includes(i) ? 'target' : '', `data-target="${i}"`)}
+          ${s.defense ? cardHTML(s.defense, 'd') : ''}</div>`).join('')
+        : `<div class="empty-table">${g.finished ? '' : 'Table is empty'}</div>`}</div>
+    </div>
+
+    ${g.finished ? `<div class="panel banner">
+        ${loserName ? (g.loser === state.you ? "You're the durak! 🃏" : esc(loserName) + ' is the durak!') : "It's a draw!"}
+        <div style="margin-top:12px;font-size:16px">
+          ${isHost ? `<button id="again">Play again</button>` : '<span class="muted">Waiting for the host to start another game…</span>'}
+        </div></div>` : ''}
+
+    <div class="status">${status}</div>
+    <div class="status muted" style="font-size:14px">${g.finished ? '' : amDefender ? 'You are defending' : g.attacker === state.you ? 'You are the 1st attacker' + (g.firstDone ? ' (pobato)' : '') : g.second === state.you ? 'You are the 2nd attacker' + (g.secondDone ? ' (pobato)' : '') : 'You sit out this round'}</div>
+    <div class="actions">
+      ${L.canEat ? '<button id="eat">Eat</button>' : ''}
+      ${L.canPobato ? '<button id="pobato">Pobato</button>' : ''}
+      ${selected && L.pivot.includes(selected) ? '<button id="pivot">Pivot with selected card</button>' : ''}
+    </div>
+    <div class="hand">${me && me.out && !g.finished ? '<div class="banner">You\'re safe! ✓</div>' :
+      g.hand.map(c => {
+        const playable = amDefender ? (L.defend[c.id] || L.pivot.includes(c.id)) : L.attack.includes(c.id);
+        return cardHTML(c, `${playable ? 'playable' : 'dim'} ${selected === c.id ? 'selected' : ''}`, `data-card="${c.id}"`);
+      }).join('')}</div>
+    <div class="panel log">${g.log.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('')}</div>`;
+
+  document.getElementById('leave').onclick = () => { if (confirm('Leave this game?')) leave(); };
+  const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
+  on('eat', () => act('eat'));
+  on('pobato', () => act('pobato'));
+  on('pivot', () => act('pivot', selected));
+  on('again', () => socket.emit('start', {}, res => { if (!res.ok) toast(res.error); }));
+
+  app.querySelectorAll('.hand .card').forEach(el => el.onclick = () => {
+    const id = el.dataset.card;
+    if (amDefender) {
+      const canBeat = L.defend[id], canPivot = L.pivot.includes(id);
+      if (!canBeat && !canPivot) return;
+      // Only one card to beat and this card beats it: play straight away.
+      if (canBeat && uncovered.length === 1 && !canPivot) return act('defend', id, canBeat[0]);
+      selected = selected === id ? null : id;
+      render();
+      if (selected && canBeat) toast(canPivot ? 'Tap a highlighted card to beat it, or pivot' : 'Tap a highlighted card on the table to beat it');
+    } else if (L.attack.includes(id)) {
+      act('attack', id);
+    }
+  });
+  app.querySelectorAll('.table .card[data-target]').forEach(el => el.onclick = () => {
+    const t = Number(el.dataset.target);
+    if (selected && targets.includes(t)) act('defend', selected, t);
+  });
+}
+
+function rulesHTML() {
+  return `<details class="panel rules"><summary>How to play DUREN</summary>
+    <p>Full 52-card deck (2 through Ace). The bottom card is flipped to set the trump suit. Everyone gets 6 cards, and whoever holds the lowest trump attacks first.</p>
+    <p><b>Attacking:</b> the first attacker plays any one card at the player on their left. After that they can keep adding cards whose rank is already on the table. When they're done they say <b>Pobato</b>, and the player on the first attacker's right becomes the second attacker. Once you say Pobato you're done for that round. At most 6 attack cards, and never more than the defender holds.</p>
+    <p><b>Defending:</b> beat each card with a higher card of the same suit, or trump in. If you can't or won't, press <b>Eat</b>. You pick up everything (the attackers can still throw in matching cards first), and you lose your turn to attack.</p>
+    <p><b>Pivot:</b> before you've beaten anything, you can play a card of the same rank as the attack to pass it to the next player. You become the first attacker.</p>
+    <p>If both attackers say Pobato and every card is beaten, the cards are discarded and the defender attacks next. Everyone refills to 6 from the deck. Once the deck runs out, players who empty their hands are safe. The last player holding cards is the <b>durak</b>.</p>
+  </details>`;
+}
+
+render();
+</script>
+</body>
+</html>
